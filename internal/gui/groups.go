@@ -34,6 +34,8 @@ type groupsJSON struct {
 	// among Models, which a group may hold to draw with at the images API
 	// (jzw690 on X); agents are never offered them for a conversation
 	Drawers []modelRef `json:"drawers"`
+	// Videomakers are video models available in the group editor.
+	Videomakers []modelRef `json:"videomakers"`
 	// Found: magpie finds groups on its own (provider.AutoGroupsOn)
 	Found bool `json:"found"`
 	// OfOne: a model one provider alone serves is a found group too
@@ -470,16 +472,23 @@ func groupsState() groupsJSON {
 	}
 	// the image models, as Settings › Models › Images lists them: each provider's
 	// Drawers less those unticked in its editor, but one a group names
-	// already, so its card still reads it. draws: every one, an unticked
-	// one included, which draws all the same
-	draws := map[string]provider.Provider{}
+	// already, so its card still reads it. media includes the image and video
+	// models available to the gateway, including those hidden from pickers.
+	media := map[string]provider.Provider{}
 	for _, p := range provider.All() {
 		if !p.On() || p.DecideOnly() {
 			continue
 		}
+		for _, m := range gateway.Videomakers(p) {
+			ref := p.ID + "/" + m.ID
+			media[ref] = p
+			if !chat[ref] && (!p.VideomakerHidden(m.ID) || named[ref]) {
+				out.Videomakers = append(out.Videomakers, modelRef{ID: ref, Name: cmp.Or(m.Name, m.ID), Provider: p.ID, PName: p.Name, Icon: p.Icon, ModelTest: testWhy(p), Released: cmp.Or(m.Released, catalog.ReleasedOf(m.ID))})
+			}
+		}
 		for _, m := range gateway.Drawers(p) {
 			ref := p.ID + "/" + m.ID
-			draws[ref] = p
+			media[ref] = p
 			if chat[ref] || p.DrawerHidden(m.ID) && !named[ref] {
 				continue
 			}
@@ -579,9 +588,9 @@ func groupsState() groupsJSON {
 					}
 				}
 				gj.Ready = true
-			} else if p, ok := draws[of]; ok && effort == "" {
-				// an image model its provider's picks leave out: the group
-				// draws on it (gateway.drawingMembers)
+			} else if p, ok := media[of]; ok && effort == "" {
+				// The media gateway can use this member even if the chat
+				// resolver does not list it.
 				_, who := onOf(p)
 				_, model, _ := strings.Cut(of, "/")
 				m.Ready, m.Provider, m.Name, m.Icon, m.Model, m.On = true, p.ID, p.Name, p.Icon, model, max(len(who), 1)
